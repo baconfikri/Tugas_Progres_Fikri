@@ -10,6 +10,52 @@ $user = getUserInfo();
 $search = $_GET['search'] ?? '';
 $status_filter = $_GET['status'] ?? '';
 
+// Export data ke CSV jika tombol export diklik
+if (isset($_GET['export_csv']) && $_GET['export_csv'] === '1') {
+    try {
+        $exportQuery = "SELECT judul, deskripsi, file_path, ttd_path, status, created_at FROM dokumen WHERE user_id = ?";
+        $exportParams = [$_SESSION['user_id']];
+
+        if (!empty($search)) {
+            $exportQuery .= " AND (judul LIKE ? OR deskripsi LIKE ?)";
+            $exportParams[] = "%$search%";
+            $exportParams[] = "%$search%";
+        }
+
+        if (!empty($status_filter)) {
+            $exportQuery .= " AND status = ?";
+            $exportParams[] = $status_filter;
+        }
+
+        $exportQuery .= " ORDER BY created_at DESC";
+
+        $stmt = $db->prepare($exportQuery);
+        $stmt->execute($exportParams);
+
+        header('Content-Type: text/csv; charset=utf-8');
+        header('Content-Disposition: attachment; filename="dokumen_export_' . date('Ymd_His') . '.csv"');
+
+        $output = fopen('php://output', 'w');
+        fputcsv($output, ['Judul', 'Deskripsi', 'File Path', 'TTD Path', 'Status', 'Tanggal']);
+
+        while ($row = $stmt->fetch(PDO::FETCH_ASSOC)) {
+            fputcsv($output, [
+                $row['judul'],
+                $row['deskripsi'],
+                $row['file_path'],
+                $row['ttd_path'],
+                $row['status'],
+                $row['created_at'],
+            ]);
+        }
+
+        fclose($output);
+        exit;
+    } catch (Exception $e) {
+        $upload_error = 'Error saat export CSV: ' . $e->getMessage();
+    }
+}
+
 try {
     $query = "SELECT * FROM dokumen WHERE user_id = ?";
     $params = [$_SESSION['user_id']];
@@ -190,260 +236,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
     <link rel="stylesheet" href="https://cdn.datatables.net/1.13.4/css/dataTables.bootstrap5.min.css">
     <link rel="stylesheet" href="https://cdn.datatables.net/buttons/2.3.6/css/buttons.bootstrap5.min.css">
+    <link href="assets/css/index.css" rel="stylesheet">
     
     <!-- SignaturePad Library untuk Canvas TTD -->
     <script src="https://cdn.jsdelivr.net/npm/signature_pad@4.0.0/dist/signature_pad.umd.js"></script>
-    
-    <style>
-        :root {
-            --primary-color: #667eea;
-            --secondary-color: #764ba2;
-        }
-        
-        body {
-            background: radial-gradient(circle at top left, rgba(99, 102, 241, 0.18), transparent 28%),
-                        radial-gradient(circle at bottom right, rgba(124, 58, 237, 0.16), transparent 28%),
-                        linear-gradient(180deg, #f8fafc 0%, #e2e8f0 100%);
-            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
-            color: #0f172a;
-        }
-        
-        .navbar {
-            background: linear-gradient(135deg, var(--primary-color) 0%, var(--secondary-color) 100%);
-            box-shadow: 0 10px 30px rgba(102, 126, 234, 0.16);
-        }
-        
-        .navbar-brand {
-            font-weight: 700;
-            font-size: 1.35rem;
-            letter-spacing: 0.5px;
-        }
-        
-        .card {
-            border: none;
-            border-radius: 24px;
-            transition: transform 0.3s ease, box-shadow 0.3s ease;
-            background: #ffffff;
-        }
-        
-        .card:hover {
-            transform: translateY(-4px);
-            box-shadow: 0 18px 45px rgba(15, 23, 42, 0.08);
-        }
-        
-        .card-header {
-            background: linear-gradient(135deg, var(--primary-color) 0%, var(--secondary-color) 100%);
-            color: white;
-            border: none;
-            border-radius: 24px 24px 0 0;
-            font-weight: 700;
-        }
-        
-        .btn-primary, .btn-success, .btn-danger {
-            border: none;
-            border-radius: 16px;
-            font-weight: 600;
-            transition: all 0.25s ease;
-        }
-        
-        .btn-primary {
-            background: linear-gradient(135deg, var(--primary-color) 0%, var(--secondary-color) 100%);
-            box-shadow: 0 18px 30px rgba(102, 126, 234, 0.18);
-        }
-        
-        .btn-primary:hover {
-            transform: translateY(-2px);
-            box-shadow: 0 22px 40px rgba(102, 126, 234, 0.24);
-        }
-        
-        .status-pending, .status-approved, .status-rejected {
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
-            min-width: 90px;
-            padding: 0.55rem 0.95rem;
-            border-radius: 999px;
-            font-size: 0.88rem;
-            font-weight: 700;
-            letter-spacing: 0.02em;
-        }
-        
-        .status-pending {
-            background-color: #fde68a;
-            color: #92400e;
-        }
-        
-        .status-approved {
-            background-color: #d1fae5;
-            color: #166534;
-        }
-        
-        .status-rejected {
-            background-color: #fecaca;
-            color: #991b1b;
-        }
-        
-        .user-info {
-            display: flex;
-            align-items: center;
-            gap: 15px;
-        }
-        
-        .welcome-text {
-            color: white;
-            font-weight: 600;
-        }
-        
-        .btn-logout {
-            background-color: #ef4444 !important;
-            transition: all 0.25s ease;
-            box-shadow: 0 12px 28px rgba(239, 68, 68, 0.18);
-        }
-        
-        .btn-logout:hover {
-            background-color: #dc2626 !important;
-            transform: translateY(-2px);
-            box-shadow: 0 16px 32px rgba(220, 38, 38, 0.22);
-        }
-
-        .hero-card {
-            background: linear-gradient(135deg, #4f46e5 0%, #7c3aed 100%);
-            color: white;
-            border-radius: 28px;
-            padding: 36px 32px;
-            box-shadow: 0 28px 80px rgba(79, 70, 229, 0.18);
-        }
-
-        .hero-card h5 {
-            font-size: 1.8rem;
-            font-weight: 800;
-            margin-bottom: 0.85rem;
-            line-height: 1.1;
-        }
-
-        .hero-card p {
-            color: rgba(255, 255, 255, 0.9);
-            line-height: 1.75;
-            margin-bottom: 1.8rem;
-        }
-
-        .feature-list {
-            list-style: none;
-            padding: 0;
-            margin: 0;
-        }
-
-        .feature-item {
-            display: flex;
-            gap: 14px;
-            align-items: flex-start;
-            margin-bottom: 18px;
-        }
-
-        .feature-badge {
-            width: 42px;
-            height: 42px;
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
-            border-radius: 50%;
-            background: rgba(255, 255, 255, 0.18);
-            box-shadow: inset 0 1px 2px rgba(255, 255, 255, 0.16);
-            font-size: 1rem;
-        }
-
-        .feature-item strong {
-            display: block;
-            font-weight: 700;
-            margin-bottom: 4px;
-        }
-
-        .feature-item span {
-            color: rgba(255, 255, 255, 0.82);
-            font-size: 0.95rem;
-        }
-
-        .widget-card {
-            border-radius: 24px;
-            border: 1px solid rgba(148, 163, 184, 0.16);
-            background: #ffffff;
-        }
-
-        .widget-card .card-body {
-            padding: 28px;
-        }
-
-        .widget-card h5 {
-            font-size: 1.25rem;
-            font-weight: 700;
-            margin-bottom: 22px;
-        }
-
-        .video-container {
-            background: #0f172a;
-            border-radius: 24px;
-            overflow: hidden;
-            box-shadow: 0 18px 45px rgba(15, 23, 42, 0.18);
-        }
-
-        video {
-            width: 100%;
-            height: auto;
-            display: block;
-        }
-
-        .table-responsive {
-            border-radius: 24px;
-            overflow: hidden;
-            box-shadow: 0 20px 50px rgba(15, 23, 42, 0.08);
-        }
-        
-        table thead {
-            background-color: #eef2ff;
-        }
-        
-        table thead th {
-            color: #475569;
-            border-bottom: none;
-            font-weight: 700;
-            letter-spacing: 0.03em;
-        }
-        
-        table tbody tr {
-            background: #ffffff;
-            transition: transform 0.2s ease, box-shadow 0.2s ease;
-        }
-        
-        table tbody tr:hover {
-            transform: translateY(-2px);
-            box-shadow: 0 14px 30px rgba(15, 23, 42, 0.08);
-            background: #f8fafc;
-        }
-        
-        .badge-light-custom {
-            background: rgba(15, 23, 42, 0.06);
-            color: #475569;
-            border-radius: 999px;
-            padding: 0.45rem 0.85rem;
-            font-size: 0.92rem;
-            font-weight: 600;
-        }
-        
-        /* Signature Pad Canvas */
-        #signaturePad {
-            border: 1px solid rgba(148, 163, 184, 0.24);
-            border-radius: 18px;
-            cursor: crosshair;
-            background-color: #f8fafc;
-        }
-    </style>
 </head>
 <body>
 
 <!-- Navbar -->
 <nav class="navbar navbar-expand-lg navbar-dark mb-4">
     <div class="container-fluid">
-        <a class="navbar-brand" href="#">📋 Sistem Persetujuan Dokumen</a>
+        <a class="navbar-brand" href="#">📋 Aplikasi Persetujuan Dokumen</a>
         <div class="ms-auto d-flex align-items-center gap-3">
             <div class="user-info">
                 <span class="welcome-text">👤 <?php echo htmlspecialchars($user['nama_lengkap'] ?? 'User'); ?></span>
@@ -470,41 +273,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['
     <?php endif; ?>
     
     <!-- Info Cards -->
-    <div class="row mb-4">
-        <div class="col-lg-7 mb-3 mb-lg-0">
-            <div class="hero-card">
-                <h5>✨ Selamat Datang di Sistem Dokumen</h5>
-                <p>Kelola dokumen, unggah file, dan tanda tangani secara digital dalam satu dashboard yang simpel dan cepat.</p>
-                <ul class="feature-list">
-                    <li class="feature-item">
-                        <span class="feature-badge">🚀</span>
-                        <div>
-                            <strong>Antarmuka modern</strong><br>
-                            Desain lebih bersih dan mudah digunakan.
-                        </div>
-                    </li>
-                    <li class="feature-item">
-                        <span class="feature-badge">🗂️</span>
-                        <div>
-                            <strong>Manajemen dokumen</strong><br>
-                            Tambah, edit, dan lacak status dokumen Anda.
-                        </div>
-                    </li>
-                    <li class="feature-item">
-                        <span class="feature-badge">✅</span>
-                        <div>
-                            <strong>Status otomatis</strong><br>
-                            Dokumen berubah menjadi Approved setelah tanda tangan.
-                        </div>
-                    </li>
-                </ul>
-            </div>
-        </div>
-        <div class="col-lg-5">
+    <div class="row mb-4 justify-content-center">
+        <div class="col-12 col-lg-8">
             <div class="widget-card card shadow-sm">
                 <div class="card-body">
-                    <h5 class="text-center">🎬 Video Panduan</h5>
-                    <div class="video-container mt-3">
+                    <div class="video-container">
                         <video controls preload="metadata">
                             <source src="https://www.w3schools.com/html/mov_bbb.mp4" type="video/mp4">
                             Browser Anda tidak mendukung elemen video.
@@ -531,10 +304,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['
     <div class="card shadow-sm mb-3">
         <div class="card-body">
             <form method="GET" class="row g-3">
-                <div class="col-md-5">
+                <div class="col-md-4">
                     <input type="text" name="search" class="form-control" placeholder="🔍 Cari judul atau deskripsi..." value="<?php echo htmlspecialchars($search); ?>">
                 </div>
-                <div class="col-md-4">
+                <div class="col-md-3">
                     <select name="status" class="form-control">
                         <option value="">📊 Semua Status</option>
                         <option value="Pending" <?php echo $status_filter === 'Pending' ? 'selected' : ''; ?>>Pending</option>
@@ -542,8 +315,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['
                         <option value="Rejected" <?php echo $status_filter === 'Rejected' ? 'selected' : ''; ?>>Rejected</option>
                     </select>
                 </div>
-                <div class="col-md-3">
+                <div class="col-md-2 d-grid">
                     <button type="submit" class="btn btn-primary w-100">🔎 Cari</button>
+                </div>
+                <div class="col-md-3 d-grid">
+                    <button type="submit" name="export_csv" value="1" class="btn btn-secondary w-100">📄 Export CSV</button>
                 </div>
             </form>
         </div>
@@ -723,77 +499,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
-<script>
-// Inisialisasi SignaturePad
-let signaturePad;
-
-// Setup Signature Pad ketika modal dibuka
-document.getElementById('modalTTD').addEventListener('show.bs.modal', function() {
-    const canvas = document.getElementById('signaturePad');
-    
-    // Clear canvas
-    const ctx = canvas.getContext('2d');
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-    
-    // Inisialisasi signature pad jika belum
-    if (!signaturePad) {
-        signaturePad = new SignaturePad(canvas, {
-            backgroundColor: 'rgb(250, 250, 250)',
-            penColor: 'rgb(0, 0, 0)'
-        });
-    }
-});
-
-// Fungsi Edit Dokumen
-function editDokumen(docId, judul, deskripsi) {
-    document.getElementById('edit_doc_id').value = docId;
-    document.getElementById('edit_judul').value = judul;
-    document.getElementById('edit_deskripsi').value = deskripsi;
-}
-
-// Fungsi Open TTD Modal
-function openTTD(docId) {
-    document.getElementById('ttd_doc_id').value = docId;
-    if (signaturePad) {
-        signaturePad.clear();
-    }
-}
-
-// Fungsi Clear Signature
-function clearSignature() {
-    if (signaturePad) {
-        signaturePad.clear();
-    }
-}
-
-// Fungsi Download Signature
-function downloadSignature() {
-    if (signaturePad && !signaturePad.isEmpty()) {
-        const link = document.createElement('a');
-        link.href = signaturePad.toDataURL();
-        link.download = 'tanda_tangan_' + new Date().getTime() + '.png';
-        link.click();
-    } else {
-        alert('Silakan tanda tangan terlebih dahulu!');
-    }
-}
-
-// Handle Form Submit TTD
-document.getElementById('formTTD').addEventListener('submit', function(e) {
-    e.preventDefault();
-    
-    if (signaturePad.isEmpty()) {
-        alert('Silakan tanda tangan terlebih dahulu!');
-        return;
-    }
-    
-    // Simpan signature ke hidden input
-    document.getElementById('signatureInput').value = signaturePad.toDataURL();
-    
-    // Submit form
-    this.submit();
-});
-</script>
+<script src="assets/js/index.js"></script>
 
 </body>
 </html>

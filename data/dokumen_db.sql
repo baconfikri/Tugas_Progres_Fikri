@@ -38,8 +38,8 @@ CREATE TABLE IF NOT EXISTS dokumen (
 -- Insert Data User Default (Password: admin123 & user123)
 -- Password di-hash menggunakan PHP password_hash()
 INSERT INTO users (username, password, nama_lengkap, email) VALUES
-('admin', '$2y$10$L9g2s/N1B8AJZqw5Z5Z5Z5Z5Z5Z5Z5Z5Z5Z5Z5Z5Z5Z5Z5Z5Z5Z5Z5', 'Admin Sistem', 'admin@example.com'),
-('user1', '$2y$10$L9g2s/N1B8AJZqw5Z5Z5Z5Z5Z5Z5Z5Z5Z5Z5Z5Z5Z5Z5Z5Z5Z5Z5Z5', 'User Pertama', 'user1@example.com');
+('admin', 'admin123', 'Admin Sistem', 'admin@example.com'),
+('user1', 'user123', 'User Pertama', 'user1@example.com');
 
 -- ============================================
 -- CATATAN SETUP
